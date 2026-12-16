@@ -7,6 +7,7 @@ use App\Models\Product;
 use App\Models\StockMovement;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Models\OperationalExpense;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -435,6 +436,37 @@ class ReportsController extends Controller
                 }
             } elseif ($qty < 0 && $ingId !== '') {
                 $ingredientOutMap[$ingId] = ($ingredientOutMap[$ingId] ?? 0) + abs($qty);
+            }
+        }
+
+        if (Schema::hasTable('operational_expenses')) {
+            $operationalExpenses = OperationalExpense::whereBetween('expense_date', [
+                $startDate->toDateString(),
+                $endDate->toDateString(),
+            ])->get();
+
+            foreach ($operationalExpenses as $opEx) {
+                $amount = (float) ($opEx->amount ?? 0);
+                if ($amount <= 0) {
+                    continue;
+                }
+
+                $totalExpensesAll += $amount;
+
+                $dKey   = Carbon::parse($opEx->expense_date)->format('Y-m-d');
+                $dLabel = Carbon::parse($opEx->expense_date)->translatedFormat('d M Y');
+
+                if (! isset($cashflowDateMap[$dKey])) {
+                    $cashflowDateMap[$dKey] = [
+                        'date_raw' => $dKey,
+                        'tanggal'  => $dLabel,
+                        'sales'    => 0.0,
+                        'expenses' => 0.0,
+                        'net'      => 0.0,
+                    ];
+                }
+
+                $cashflowDateMap[$dKey]['expenses'] += $amount;
             }
         }
 

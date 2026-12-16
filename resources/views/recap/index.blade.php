@@ -10,7 +10,7 @@
     <div class="bg-surface border border-border rounded-control p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
             <h2 class="text-base font-bold text-ink-primary">Periode Laporan: {{ $selectedMonthLabel }}</h2>
-            <p class="text-xs text-ink-secondary">Pilih bulan untuk melihat rincian penjualan harian, belanja bahan, dan pendapatan bersih bulanan.</p>
+            <p class="text-xs text-ink-secondary">Pilih bulan untuk melihat rincian penjualan harian, belanja bahan, pengeluaran operasional, dan pendapatan bersih bulanan.</p>
         </div>
 
         <form method="GET" action="{{ route('recap.index') }}" class="flex items-center gap-2">
@@ -23,7 +23,7 @@
         </form>
     </div>
 
-    <!-- RINGKASAN BULANAN: Total Penjualan - Total Belanja = Total Pendapatan -->
+    <!-- RINGKASAN BULANAN: Total Penjualan - Total Belanja & Pengeluaran = Total Pendapatan -->
     <div class="bg-surface border border-border rounded-control p-5 space-y-4">
         <div class="flex items-center justify-between border-b border-border pb-3">
             <div>
@@ -53,7 +53,9 @@
                 <span class="font-mono tabular-nums text-xl font-bold text-semantic-dangerText mt-1 block">
                     Rp {{ number_format($monthlyTotalExpenses, 0, ',', '.') }}
                 </span>
-                <span class="text-[11px] text-ink-muted mt-0.5 block">{{ $purchaseRecap->count() }} catatan belanja</span>
+                <span class="text-[11px] text-ink-muted mt-0.5 block">
+                    Bahan: Rp {{ number_format($monthlyIngredientExpenses, 0, ',', '.') }} &bull; Ops: Rp {{ number_format($monthlyOperationalExpenses, 0, ',', '.') }}
+                </span>
             </div>
 
             <!-- Simbol Sama Dengan -->
@@ -69,7 +71,7 @@
                 <span class="font-mono tabular-nums text-2xl font-bold {{ $monthlyNetIncome >= 0 ? 'text-semantic-successText' : 'text-semantic-dangerText' }} mt-1 block">
                     Rp {{ number_format($monthlyNetIncome, 0, ',', '.') }}
                 </span>
-                <span class="text-[11px] text-ink-secondary mt-0.5 block">Selisih penjualan dikurangi belanja</span>
+                <span class="text-[11px] text-ink-secondary mt-0.5 block">Selisih penjualan dikurangi total pengeluaran</span>
             </div>
         </div>
     </div>
@@ -140,12 +142,12 @@
         </div>
     </div>
 
-    <!-- TABEL 2: REKAP BELANJA -->
+    <!-- TABEL 2: REKAP BELANJA BAHAN BAKU -->
     <div class="bg-surface border border-border rounded-control overflow-hidden">
         <div class="p-4 sm:p-5 border-b border-border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
             <div>
                 <h3 class="text-base font-bold text-ink-primary">Rekap Belanja / Pengeluaran Bahan</h3>
-                <p class="text-xs text-ink-secondary">Otomatis tercatat setiap kali melakukan <strong>+ Restock</strong> pada halaman Stok & Restock</p>
+                <p class="text-xs text-ink-secondary">Otomatis tercatat setiap kali melakukan <strong>+ Restock</strong> pada halaman Stok &amp; Restock</p>
             </div>
             <div class="flex items-center gap-2">
                 @if (auth()->user()->hasMenu('inventory'))
@@ -212,7 +214,7 @@
                     @empty
                         <tr>
                             <td colspan="{{ auth()->user()->canEditDelete() ? 4 : 3 }}" class="py-8 text-center text-xs text-ink-muted">
-                                Belum ada catatan belanja pada bulan {{ $selectedMonthLabel }}.
+                                Belum ada catatan belanja bahan pada bulan {{ $selectedMonthLabel }}.
                             </td>
                         </tr>
                     @endforelse
@@ -220,11 +222,85 @@
                 @if ($purchaseRecap->count() > 0)
                     <tfoot>
                         <tr class="border-t-2 border-border bg-subtle font-bold text-sm">
-                            <td colspan="2" class="py-3 px-4 text-right text-ink-secondary uppercase text-xs">Total Belanja / Pengeluaran Bulan {{ $selectedMonthLabel }}</td>
-                            <td class="py-3 px-4 text-right font-mono text-semantic-dangerText">Rp {{ number_format($monthlyTotalExpenses, 0, ',', '.') }}</td>
+                            <td colspan="2" class="py-3 px-4 text-right text-ink-secondary uppercase text-xs">Total Belanja Bahan Bulan {{ $selectedMonthLabel }}</td>
+                            <td class="py-3 px-4 text-right font-mono text-semantic-dangerText">Rp {{ number_format($monthlyIngredientExpenses, 0, ',', '.') }}</td>
                             @if (auth()->user()->canEditDelete())
                                 <td></td>
                             @endif
+                        </tr>
+                    </tfoot>
+                @endif
+            </table>
+        </div>
+    </div>
+
+    <!-- TABEL 3: REKAP PENGELUARAN OPERASIONAL (NON-BAHAN) -->
+    <div class="bg-surface border border-border rounded-control overflow-hidden">
+        <div class="p-4 sm:p-5 border-b border-border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div>
+                <h3 class="text-base font-bold text-ink-primary">Rekap Pengeluaran Operasional (Non-Bahan)</h3>
+                <p class="text-xs text-ink-secondary">Catatan perlengkapan dapur, bensin, gas, listrik, dan biaya di luar bahan baku dari menu <strong>Pengeluaran</strong></p>
+            </div>
+            <div class="flex items-center gap-2">
+                @if (\Illuminate\Support\Facades\Route::has('expenses.index'))
+                    <a href="{{ route('expenses.index') }}"
+                       class="h-9 px-3.5 rounded-control bg-brand-primary hover:bg-brand-hover text-white text-xs font-bold inline-flex items-center">
+                        + Kelola Pengeluaran
+                    </a>
+                @endif
+            </div>
+        </div>
+
+        <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-sm">
+                <thead>
+                    <tr class="border-b border-border bg-subtle text-[11px] font-bold uppercase text-ink-secondary">
+                        <th class="py-3.5 px-4">Tanggal</th>
+                        <th class="py-3.5 px-4">Kategori</th>
+                        <th class="py-3.5 px-4">Keterangan Pengeluaran</th>
+                        <th class="py-3.5 px-4">Sumber Dana</th>
+                        <th class="py-3.5 px-4 text-right">Total</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-border">
+                    @forelse ($operationalRecap as $op)
+                        <tr class="hover:bg-subtle/40">
+                            <td class="py-3 px-4 font-mono text-xs text-ink-secondary whitespace-nowrap">
+                                {{ $op['tanggal'] }}
+                            </td>
+                            <td class="py-3 px-4 whitespace-nowrap">
+                                <span class="px-2.5 py-0.5 rounded-badge bg-brand-tint text-brand-primary text-xs font-bold">
+                                    {{ $op['category'] }}
+                                </span>
+                            </td>
+                            <td class="py-3 px-4">
+                                <div class="font-bold text-ink-primary">{{ $op['title'] }}</div>
+                                @if ($op['notes'] !== '')
+                                    <div class="text-xs text-ink-secondary mt-0.5">{{ $op['notes'] }}</div>
+                                @endif
+                            </td>
+                            <td class="py-3 px-4 whitespace-nowrap">
+                                <span class="px-2.5 py-0.5 rounded-full text-xs font-bold {{ $op['payment_method'] === 'CASH' ? 'bg-semantic-successBg text-semantic-successText' : 'bg-semantic-infoBg text-semantic-infoText' }}">
+                                    {{ $op['payment_method'] === 'CASH' ? 'Tunai / Laci Kas' : 'Transfer / QRIS' }}
+                                </span>
+                            </td>
+                            <td class="py-3 px-4 text-right font-mono font-bold text-semantic-dangerText whitespace-nowrap">
+                                Rp {{ number_format($op['total'], 0, ',', '.') }}
+                            </td>
+                        </tr>
+                    @empty
+                        <tr>
+                            <td colspan="5" class="py-8 text-center text-xs text-ink-muted">
+                                Belum ada catatan pengeluaran operasional pada bulan {{ $selectedMonthLabel }}.
+                            </td>
+                        </tr>
+                    @endforelse
+                </tbody>
+                @if ($operationalRecap->count() > 0)
+                    <tfoot>
+                        <tr class="border-t-2 border-border bg-subtle font-bold text-sm">
+                            <td colspan="4" class="py-3 px-4 text-right text-ink-secondary uppercase text-xs">Total Pengeluaran Operasional Bulan {{ $selectedMonthLabel }}</td>
+                            <td class="py-3 px-4 text-right font-mono text-semantic-dangerText">Rp {{ number_format($monthlyOperationalExpenses, 0, ',', '.') }}</td>
                         </tr>
                     </tfoot>
                 @endif
@@ -257,7 +333,7 @@
 
                 <div>
                     <label class="block text-xs font-bold uppercase text-ink-secondary mb-1.5">Total Harga Belanja (Rp)</label>
-                    <input type="number" step="100" min="0" name="total_cost" x-model.number="editModal.total_cost" required
+                    <input type="number" step="1" min="0" name="total_cost" x-model.number="editModal.total_cost" required
                            class="w-full h-11 px-3 rounded-control border border-border-strong font-mono text-sm font-bold">
                 </div>
 

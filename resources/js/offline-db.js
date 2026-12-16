@@ -2,6 +2,7 @@ const DB_NAME = 'warmindo_permata_pos';
 const DB_VERSION = 1;
 const STORE_CATALOG = 'catalog_cache';
 const STORE_QUEUE = 'offline_queue';
+const MAX_SYNC_RETRIES = 3;
 
 function openDatabase() {
     return new Promise((resolve, reject) => {
@@ -80,14 +81,15 @@ class OfflineManager {
             receiptPreview,
             queuedAt: new Date().toISOString(),
             status: 'PENDING',
+            retryCount: 0,
             errorMessage: null,
         };
 
         await new Promise((resolve, reject) => {
             const tx = db.transaction(STORE_QUEUE, 'readwrite');
-            const req = tx.objectStore(STORE_QUEUE).put(record);
-            req.onsuccess = () => resolve();
-            req.onerror = () => reject(req.error);
+            tx.objectStore(STORE_QUEUE).put(record);
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error);
         });
 
         await this.notifyQueueUpdated();
@@ -117,32 +119,73 @@ class OfflineManager {
         const db = await openDatabase();
         await new Promise((resolve, reject) => {
             const tx = db.transaction(STORE_QUEUE, 'readwrite');
-            const req = tx.objectStore(STORE_QUEUE).delete(id);
-            req.onsuccess = () => resolve();
-            req.onerror = () => reject(req.error);
+            tx.objectStore(STORE_QUEUE).delete(id);
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error);
         });
+        await this.notifyQueueUpdated();
     }
 
     async markQueueFailed(id, errorMessage) {
         const db = await openDatabase();
-        const tx = db.transaction(STORE_QUEUE, 'readwrite');
-        const store = tx.objectStore(STORE_QUEUE);
-        const req = store.get(id);
-        req.onsuccess = () => {
-            if (req.result) {
-                req.result.status = 'FAILED';
-                req.result.errorMessage = errorMessage;
-                store.put(req.result);
-            }
-        };
+        await new Promise((resolve, reject) => {
+            const tx = db.transaction(STORE_QUEUE, 'readwrite');
+            const store = tx.objectStore(STORE_QUEUE);
+            const req = store.get(id);
+
+            req.onsuccess = () => {
+                if (req.result) {
+                    req.result.status = 'FAILED';
+                    req.result.errorMessage = errorMessage;
+                    store.put(req.result);
+                }
+            };
+
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error);
+        });
+    }
+
+    async incrementRetryOrFail(id, errorMessage) {
+        const db = await openDatabase();
+        await new Promise((resolve, reject) => {
+            const tx = db.transaction(STORE_QUEUE, 'readwrite');
+            const store = tx.objectStore(STORE_QUEUE);
+            const req = store.get(id);
+
+            req.onsuccess = () => {
+                if (req.result) {
+                    const nextRetry = (req.result.retryCount || 0) + 1;
+                    req.result.retryCount = nextRetry;
+                    if (nextRetry >= MAX_SYNC_RETRIES) {
+                        req.result.status = 'FAILED';
+                        req.result.errorMessage = errorMessage;
+                    }
+                    store.put(req.result);
+                }
+            };
+
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error);
+        });
+    }
+
+    async clearFailed() {
+        const items = await this.getAllQueued();
+        const failed = items.filter((i) => i.status === 'FAILED');
+        for (const item of failed) {
+            await this.removeQueued(item.id);
+        }
+        await this.notifyQueueUpdated();
     }
 
     async notifyQueueUpdated() {
         const items = await this.getAllQueued();
         const pendingCount = items.filter((i) => i.status === 'PENDING').length;
+        const failedCount = items.filter((i) => i.status === 'FAILED').length;
         window.dispatchEvent(
             new CustomEvent('warmindo:sync-updated', {
-                detail: { count: pendingCount, total: items.length, items },
+                detail: { count: pendingCount, failedCount, total: items.length, items },
             })
         );
         return pendingCount;
@@ -150,12 +193,14 @@ class OfflineManager {
 
     async syncQueue() {
         if (this.isSyncing || !navigator.onLine) {
+            await this.notifyQueueUpdated();
             return { synced: 0 };
         }
 
         const items = await this.getAllQueued();
         const pendingItems = items.filter((i) => i.status === 'PENDING');
         if (pendingItems.length === 0) {
+            await this.notifyQueueUpdated();
             return { synced: 0 };
         }
 
@@ -189,19 +234,23 @@ class OfflineManager {
                         const errData = await response.json().catch(() => ({}));
                         await this.markQueueFailed(
                             entry.id,
-                            errData.message || 'Data transaksi tidak valid.'
+                            errData.message || 'Data transaksi tidak valid (pastikan shift kasir sudah dibuka).'
                         );
                     } else {
-                        // Server error sementara: hentikan loop dan coba lagi nanti
+                        const errData = await response.json().catch(() => ({}));
+                        await this.incrementRetryOrFail(
+                            entry.id,
+                            errData.message || `Gagal sinkronisasi (HTTP ${response.status}).`
+                        );
                         break;
                     }
                 } catch {
-                    // Koneksi terputus di tengah sync: berhenti dan tunggu online kembali
                     break;
                 }
             }
         } finally {
             this.isSyncing = false;
+            window.dispatchEvent(new CustomEvent('warmindo:sync-finished'));
             await this.notifyQueueUpdated();
             if (syncedCount > 0) {
                 window.dispatchEvent(

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Ingredient;
+use App\Models\OperationalExpense;
 use App\Models\StockMovement;
 use App\Models\Transaction;
 use Illuminate\Http\Request;
@@ -75,7 +76,7 @@ class RecapController extends Controller
             ])
             ->values();
 
-        // 2. REKAP BELANJA / PENGELUARAN (Tanggal, Belanja, Total)
+        // 2A. REKAP BELANJA / PENGELUARAN BAHAN BAKU
         $costCol = collect(['cost_per_unit', 'average_cost', 'purchase_price', 'unit_cost'])
             ->first(fn (string $col) => Schema::hasColumn('ingredients', $col));
 
@@ -87,7 +88,7 @@ class RecapController extends Controller
             ->get();
 
         $purchaseRecap = collect();
-        $monthlyTotalExpenses = 0.0;
+        $monthlyIngredientExpenses = 0.0;
 
         foreach ($movements as $mov) {
             $qty = $qtyCol ? (float) ($mov->{$qtyCol} ?? 0) : 0.0;
@@ -107,7 +108,7 @@ class RecapController extends Controller
                 $totalCost = round($qty * $unitCost, 2);
             }
 
-            $monthlyTotalExpenses += $totalCost;
+            $monthlyIngredientExpenses += $totalCost;
 
             $ingName = $mov->ingredient?->name ?? 'Bahan Baku';
             $ingUnit = $mov->ingredient?->unit ?? '';
@@ -130,18 +131,55 @@ class RecapController extends Controller
             ]);
         }
 
-        // 3. TOTAL PENJUALAN PER BULAN - TOTAL BELANJA PER BULAN = TOTAL PENDAPATAN
-        $monthlyNetIncome = $monthlyTotalSales - $monthlyTotalExpenses;
+        // 2B. REKAP PENGELUARAN OPERASIONAL (NON-BAHAN)
+        $operationalRecap = collect();
+        $monthlyOperationalExpenses = 0.0;
+
+        if (Schema::hasTable('operational_expenses')) {
+            $opExpenses = OperationalExpense::whereBetween('expense_date', [
+                $startOfMonth->toDateString(),
+                $endOfMonth->toDateString(),
+            ])
+                ->orderByDesc('expense_date')
+                ->orderByDesc('created_at')
+                ->get();
+
+            foreach ($opExpenses as $op) {
+                $amt = (float) ($op->amount ?? 0);
+                if ($amt <= 0) {
+                    continue;
+                }
+
+                $monthlyOperationalExpenses += $amt;
+
+                $operationalRecap->push([
+                    'id'             => $op->id,
+                    'tanggal'        => Carbon::parse($op->expense_date)->translatedFormat('d M Y'),
+                    'category'       => $op->category,
+                    'title'          => $op->title,
+                    'notes'          => $op->notes ?? '',
+                    'payment_method' => $op->payment_method ?? 'CASH',
+                    'total'          => $amt,
+                ]);
+            }
+        }
+
+        // 3. TOTAL PENJUALAN - (BELANJA BAHAN + PENGELUARAN OPERASIONAL) = TOTAL PENDAPATAN
+        $monthlyTotalExpenses = $monthlyIngredientExpenses + $monthlyOperationalExpenses;
+        $monthlyNetIncome     = $monthlyTotalSales - $monthlyTotalExpenses;
 
         return view('recap.index', [
-            'selectedMonth'        => $selectedMonth->format('Y-m'),
-            'selectedMonthLabel'   => $selectedMonth->translatedFormat('F Y'),
-            'dailySalesRecap'      => $dailySalesRecap,
-            'purchaseRecap'        => $purchaseRecap,
-            'monthlyTotalPortions' => $monthlyTotalPortions,
-            'monthlyTotalSales'    => $monthlyTotalSales,
-            'monthlyTotalExpenses' => $monthlyTotalExpenses,
-            'monthlyNetIncome'     => $monthlyNetIncome,
+            'selectedMonth'              => $selectedMonth->format('Y-m'),
+            'selectedMonthLabel'         => $selectedMonth->translatedFormat('F Y'),
+            'dailySalesRecap'            => $dailySalesRecap,
+            'purchaseRecap'              => $purchaseRecap,
+            'operationalRecap'           => $operationalRecap,
+            'monthlyTotalPortions'       => $monthlyTotalPortions,
+            'monthlyTotalSales'          => $monthlyTotalSales,
+            'monthlyIngredientExpenses'  => $monthlyIngredientExpenses,
+            'monthlyOperationalExpenses' => $monthlyOperationalExpenses,
+            'monthlyTotalExpenses'       => $monthlyTotalExpenses,
+            'monthlyNetIncome'           => $monthlyNetIncome,
         ]);
     }
 

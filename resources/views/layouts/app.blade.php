@@ -15,15 +15,27 @@
 <body
     x-data="{
         isOnline: navigator.onLine,
+        isSyncing: false,
         pendingSyncCount: 0,
+        failedSyncCount: 0,
         printerConnected: false,
         printerName: localStorage.getItem('warmindo_printer_name') || '',
         syncToast: '',
         init() {
-            window.addEventListener('online', () => this.isOnline = true);
+            window.addEventListener('online', () => {
+                this.isOnline = true;
+                window.WarmindoOffline?.syncQueue();
+            });
             window.addEventListener('offline', () => this.isOnline = false);
+            window.addEventListener('warmindo:sync-started', () => {
+                this.isSyncing = true;
+            });
+            window.addEventListener('warmindo:sync-finished', () => {
+                this.isSyncing = false;
+            });
             window.addEventListener('warmindo:sync-updated', (e) => {
-                this.pendingSyncCount = e.detail.count;
+                this.pendingSyncCount = e.detail.count || 0;
+                this.failedSyncCount = e.detail.failedCount ?? (e.detail.items || []).filter(i => i.status === 'FAILED').length;
             });
             window.addEventListener('warmindo:printer-updated', (e) => {
                 this.printerConnected = e.detail.connected;
@@ -32,6 +44,15 @@
             window.addEventListener('warmindo:sync-completed', (e) => {
                 this.syncToast = e.detail.syncedCount + ' transaksi offline berhasil disinkronkan ke server.';
                 setTimeout(() => this.syncToast = '', 4000);
+            });
+
+            this.$nextTick(() => {
+                if (window.WarmindoOffline) {
+                    window.WarmindoOffline.notifyQueueUpdated();
+                    if (navigator.onLine) {
+                        window.WarmindoOffline.syncQueue();
+                    }
+                }
             });
         }
     }"
@@ -82,6 +103,11 @@
             </a>
             @endif
 
+            <a href="{{ route('expenses.index') }}"
+                class="flex items-center justify-between px-3.5 h-11 rounded-control text-sm font-semibold transition-colors {{ request()->routeIs('expenses.*') ? 'bg-brand-tint text-brand-primary' : 'text-ink-secondary hover:bg-subtle hover:text-ink-primary' }}">
+                <span>Pengeluaran</span>
+            </a>
+
             @if (auth()->user()->hasMenu('recap'))
             <a href="{{ route('recap.index') }}"
                 class="flex items-center justify-between px-3.5 h-11 rounded-control text-sm font-semibold transition-colors {{ request()->routeIs('recap.*') ? 'bg-brand-tint text-brand-primary' : 'text-ink-secondary hover:bg-subtle hover:text-ink-primary' }}">
@@ -107,8 +133,9 @@
             <a href="{{ route('settings.printer') }}"
                 class="flex items-center justify-between px-3.5 h-11 rounded-control text-sm font-semibold transition-colors {{ request()->routeIs('settings.*') ? 'bg-brand-tint text-brand-primary' : 'text-ink-secondary hover:bg-subtle hover:text-ink-primary' }}">
                 <span>Printer & Sync</span>
-                <span x-show="pendingSyncCount > 0" x-cloak x-text="pendingSyncCount"
-                    class="px-2 py-0.5 rounded-full font-mono text-[11px] font-bold bg-semantic-warningBg text-semantic-warningText"></span>
+                <span x-show="(pendingSyncCount + failedSyncCount) > 0" x-cloak x-text="pendingSyncCount + failedSyncCount"
+                    :class="failedSyncCount > 0 ? 'bg-semantic-dangerBg text-semantic-dangerText' : 'bg-semantic-warningBg text-semantic-warningText'"
+                    class="px-2 py-0.5 rounded-full font-mono text-[11px] font-bold"></span>
             </a>
             @endif
 
@@ -158,13 +185,13 @@
                 @endif
 
                 <!-- Connection & Sync Status Pill -->
-                <span
-                    :class="(isOnline && pendingSyncCount === 0) ? 'bg-semantic-successBg text-semantic-successText' : 'bg-semantic-warningBg text-semantic-warningText'"
-                    class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold"
+                <a href="{{ auth()->user()->hasMenu('printer') ? route('settings.printer') : '#' }}"
+                    :class="!isOnline ? 'bg-semantic-warningBg text-semantic-warningText' : (failedSyncCount > 0 ? 'bg-semantic-dangerBg text-semantic-dangerText' : ((isSyncing || pendingSyncCount > 0) ? 'bg-semantic-warningBg text-semantic-warningText' : 'bg-semantic-successBg text-semantic-successText'))"
+                    class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold transition-colors"
                     role="status">
-                    <span :class="(isOnline && pendingSyncCount === 0) ? 'bg-semantic-successText' : 'bg-semantic-warningText'" class="w-2 h-2 rounded-full"></span>
-                    <span x-text="!isOnline ? ('Offline • ' + pendingSyncCount + ' Antrean') : (pendingSyncCount > 0 ? ('Syncing (' + pendingSyncCount + ')...') : 'Online')"></span>
-                </span>
+                    <span :class="!isOnline ? 'bg-semantic-warningText' : (failedSyncCount > 0 ? 'bg-semantic-dangerText' : ((isSyncing || pendingSyncCount > 0) ? 'bg-semantic-warningText' : 'bg-semantic-successText'))" class="w-2 h-2 rounded-full"></span>
+                    <span x-text="!isOnline ? ('Offline • ' + pendingSyncCount + ' Antrean') : (isSyncing ? ('Syncing (' + pendingSyncCount + ')...') : (pendingSyncCount > 0 ? ('Menunggu Sync (' + pendingSyncCount + ')') : (failedSyncCount > 0 ? ('Sync Gagal (' + failedSyncCount + ')') : 'Online')))"></span>
+                </a>
 
                 <!-- Mobile Logout -->
                 <form method="POST" action="{{ route('logout') }}" class="lg:hidden">

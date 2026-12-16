@@ -11,6 +11,7 @@ use App\Http\Controllers\ShiftController;
 use App\Http\Controllers\TransactionController;
 use App\Http\Controllers\UserManagementController;
 use App\Http\Controllers\ReportsController;
+use App\Http\Controllers\ExpenseController;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
 
@@ -23,7 +24,10 @@ Route::get('/', function () {
 
 Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
 Route::post('/login', [AuthController::class, 'login'])->name('login.submit');
-Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
+Route::post('/logout', [AuthController::class, 'logout'])
+    ->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class])
+    ->name('logout');
+Route::get('/logout', fn() => redirect()->route('login'));
 
 Route::middleware(['auth'])->group(function () {
     // Dashboard Laporan Omzet & Laba Kotor
@@ -77,6 +81,8 @@ Route::middleware(['auth'])->group(function () {
         });
     });
 
+    Route::resource('expenses', ExpenseController::class)->only(['index', 'store', 'update', 'destroy']);
+
     // Katalog Menu, Topping & Resep BOM
     Route::middleware(['menu:catalog'])->group(function () {
         Route::get('/catalog', [CatalogController::class, 'index'])->name('catalog.index');
@@ -105,7 +111,7 @@ Route::middleware(['auth'])->group(function () {
         Route::delete('/users/{user}', [UserManagementController::class, 'destroy'])->name('users.destroy');
     });
 
-   // Pusat Laporan (6 Laporan Operasional & Keuangan + Export CSV & Custom PDF)
+    // Pusat Laporan (6 Laporan Operasional & Keuangan + Export CSV & Custom PDF)
     Route::middleware(['menu:reports'])->group(function () {
         Route::get('/reports', [ReportsController::class, 'index'])->name('reports.index');
         Route::get('/reports/export', [ReportsController::class, 'exportCsv'])->name('reports.export');

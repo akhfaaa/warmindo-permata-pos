@@ -18,8 +18,8 @@ class InventoryController extends Controller
         $qtyCol = $this->resolveMovementQtyColumn();
 
         $ingredients = Ingredient::orderBy('name')->get()->map(function ($ing) use ($minCol, $costCol) {
-            $ing->resolved_min_stock = $minCol ? (float) $ing->{$minCol} : 0.0;
-            $ing->resolved_cost = $costCol ? (float) $ing->{$costCol} : 0.0;
+            $ing->resolved_min_stock = $minCol ? (float) ($ing->{$minCol} ?? 0) : 0.0;
+            $ing->resolved_cost = $costCol ? (float) ($ing->{$costCol} ?? 0) : 0.0;
             return $ing;
         });
 
@@ -52,14 +52,19 @@ class InventoryController extends Controller
             'name'          => ['required', 'string', 'max:100'],
             'unit'          => ['required', 'string', 'max:30'],
             'current_stock' => ['required', 'numeric', 'min:0'],
-            'min_stock'     => ['required', 'numeric', 'min:0'],
-            'cost_per_unit' => ['required', 'numeric', 'min:0'],
+            'min_stock'     => ['nullable', 'numeric', 'min:0'],
+            'minimum_stock' => ['nullable', 'numeric', 'min:0'],
+            'cost_per_unit' => ['nullable', 'numeric', 'min:0'],
+            'unit_cost'     => ['nullable', 'numeric', 'min:0'],
         ]);
 
-        $minCol = $this->resolveMinStockColumn();
+        $minVal  = (float) ($validated['min_stock'] ?? $validated['minimum_stock'] ?? 0);
+        $costVal = (float) ($validated['cost_per_unit'] ?? $validated['unit_cost'] ?? 0);
+
+        $minCol  = $this->resolveMinStockColumn();
         $costCol = $this->resolveCostColumn();
 
-        DB::transaction(function () use ($validated, $minCol, $costCol, $request) {
+        DB::transaction(function () use ($validated, $minVal, $costVal, $minCol, $costCol, $request) {
             $data = [
                 'name'          => $validated['name'],
                 'unit'          => $validated['unit'],
@@ -67,16 +72,16 @@ class InventoryController extends Controller
             ];
 
             if ($minCol) {
-                $data[$minCol] = $validated['min_stock'];
+                $data[$minCol] = $minVal;
             }
             if ($costCol) {
-                $data[$costCol] = $validated['cost_per_unit'];
+                $data[$costCol] = $costVal;
             }
 
             $ingredient = Ingredient::create($data);
 
             if ((float) $validated['current_stock'] > 0) {
-                $totalCost = (float) $validated['current_stock'] * (float) $validated['cost_per_unit'];
+                $totalCost = (float) $validated['current_stock'] * $costVal;
                 $this->recordMovement(
                     $ingredient->id,
                     'RESTOCK',
@@ -96,20 +101,25 @@ class InventoryController extends Controller
         $validated = $request->validate([
             'name'          => ['required', 'string', 'max:100'],
             'unit'          => ['required', 'string', 'max:30'],
-            'min_stock'     => ['required', 'numeric', 'min:0'],
-            'cost_per_unit' => ['required', 'numeric', 'min:0'],
+            'min_stock'     => ['nullable', 'numeric', 'min:0'],
+            'minimum_stock' => ['nullable', 'numeric', 'min:0'],
+            'cost_per_unit' => ['nullable', 'numeric', 'min:0'],
+            'unit_cost'     => ['nullable', 'numeric', 'min:0'],
         ]);
 
-        $minCol = $this->resolveMinStockColumn();
+        $minVal  = (float) ($validated['min_stock'] ?? $validated['minimum_stock'] ?? 0);
+        $costVal = (float) ($validated['cost_per_unit'] ?? $validated['unit_cost'] ?? 0);
+
+        $minCol  = $this->resolveMinStockColumn();
         $costCol = $this->resolveCostColumn();
 
         $ingredient->name = $validated['name'];
         $ingredient->unit = $validated['unit'];
         if ($minCol) {
-            $ingredient->{$minCol} = $validated['min_stock'];
+            $ingredient->{$minCol} = $minVal;
         }
         if ($costCol) {
-            $ingredient->{$costCol} = $validated['cost_per_unit'];
+            $ingredient->{$costCol} = $costVal;
         }
         $ingredient->save();
 
@@ -149,8 +159,10 @@ class InventoryController extends Controller
             $newStock  = $oldStock + $addQty;
 
             if ($costCol && $addQty > 0 && $totalCost > 0) {
-                $oldCost = (float) $ingredient->{$costCol};
-                $newUnitCost = (($oldStock * $oldCost) + $totalCost) / $newStock;
+                $oldCost = (float) ($ingredient->{$costCol} ?? 0);
+                $newUnitCost = $oldCost > 0
+                    ? (($oldStock * $oldCost) + $totalCost) / $newStock
+                    : ($totalCost / $addQty);
                 $ingredient->{$costCol} = round($newUnitCost, 2);
             }
 
@@ -289,13 +301,27 @@ class InventoryController extends Controller
 
     private function resolveMinStockColumn(): ?string
     {
-        return collect(['min_stock', 'minimum_stock', 'min_stock_threshold', 'stock_threshold'])
-            ->first(fn (string $col) => Schema::hasColumn('ingredients', $col));
+        $candidates = ['min_stock', 'minimum_stock', 'min_stock_alert', 'min_stock_threshold', 'stock_threshold', 'alert_stock'];
+        $found = collect($candidates)->first(fn (string $col) => Schema::hasColumn('ingredients', $col));
+
+        if ($found) {
+            return $found;
+        }
+
+        return collect(Schema::getColumnListing('ingredients'))
+            ->first(fn (string $col) => str_contains($col, 'min') || str_contains($col, 'threshold') || str_contains($col, 'alert'));
     }
 
     private function resolveCostColumn(): ?string
     {
-        return collect(['cost_per_unit', 'average_cost', 'purchase_price', 'unit_cost'])
-            ->first(fn (string $col) => Schema::hasColumn('ingredients', $col));
+        $candidates = ['cost_per_unit', 'unit_cost', 'average_cost', 'purchase_price', 'cost_price', 'buy_price', 'price'];
+        $found = collect($candidates)->first(fn (string $col) => Schema::hasColumn('ingredients', $col));
+
+        if ($found) {
+            return $found;
+        }
+
+        return collect(Schema::getColumnListing('ingredients'))
+            ->first(fn (string $col) => str_contains($col, 'cost') || str_contains($col, 'price') || str_contains($col, 'harga'));
     }
 }
