@@ -55,6 +55,14 @@
                 class="flex items-center gap-3 px-3.5 h-11 rounded-control text-sm font-semibold transition-colors {{ request()->routeIs('transactions.*') ? 'bg-brand-tint text-brand-primary' : 'text-ink-secondary hover:bg-subtle hover:text-ink-primary' }}">
                 <span>Riwayat Nota</span>
             </a>
+            @include('layouts.partials.revisi-nav')
+
+
+            <a href="{{ route('customers.index') }}"
+                class="flex items-center justify-between px-3.5 h-11 rounded-control text-sm font-semibold transition-colors {{ request()->routeIs('customers.*') ? 'bg-brand-tint text-brand-primary' : 'text-ink-secondary hover:bg-subtle hover:text-ink-primary' }}">
+                <span>Data Pelanggan</span>
+            </a>
+
 
             <a href="{{ route('shifts.index') }}"
                 class="flex items-center gap-3 px-3.5 h-11 rounded-control text-sm font-semibold transition-colors {{ request()->routeIs('shifts.*') ? 'bg-brand-tint text-brand-primary' : 'text-ink-secondary hover:bg-subtle hover:text-ink-primary' }}">

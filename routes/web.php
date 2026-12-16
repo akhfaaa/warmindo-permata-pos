@@ -12,6 +12,7 @@ use App\Http\Controllers\TransactionController;
 use App\Http\Controllers\UserManagementController;
 use App\Http\Controllers\ReportsController;
 use App\Http\Controllers\ExpenseController;
+use App\Http\Controllers\CustomerController;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
 
@@ -30,6 +31,9 @@ Route::post('/logout', [AuthController::class, 'logout'])
 Route::get('/logout', fn() => redirect()->route('login'));
 
 Route::middleware(['auth'])->group(function () {
+    Route::resource('customers', CustomerController::class)->only(['index', 'store', 'update', 'destroy']);
+
+
     // Dashboard Laporan Omzet & Laba Kotor
     Route::middleware(['menu:dashboard'])->group(function () {
         Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard.index');
@@ -118,3 +122,5 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/reports/pdf', [ReportsController::class, 'exportPdf'])->name('reports.pdf');
     });
 });
+
+require __DIR__.'/revisi.php';
