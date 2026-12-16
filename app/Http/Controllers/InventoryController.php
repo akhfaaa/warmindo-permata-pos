@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\Ingredient;
 use App\Models\StockMovement;
+use App\Models\Supplier;
+use App\Services\RestockPriceService;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -29,6 +31,9 @@ class InventoryController extends Controller
         if (Schema::hasColumn('stock_movements', 'user_id')) {
             $relations[] = 'user';
         }
+        if (Schema::hasColumn('stock_movements', 'supplier_id')) {
+            $relations[] = 'supplier';
+        }
 
         $movements = StockMovement::with($relations)
             ->latest('created_at')
@@ -39,10 +44,15 @@ class InventoryController extends Controller
                 return $mov;
             });
 
+        $suppliers = Schema::hasTable('suppliers')
+            ? Supplier::where('is_active', true)->orderBy('name')->get()
+            : collect();
+
         return view('inventory.index', [
             'ingredients'   => $ingredients,
             'lowStockCount' => $lowStockCount,
             'movements'     => $movements,
+            'suppliers'     => $suppliers,
         ]);
     }
 
@@ -139,10 +149,11 @@ class InventoryController extends Controller
         }
     }
 
-    public function restock(Request $request)
+    public function restock(Request $request, RestockPriceService $restockPriceService)
     {
         $validated = $request->validate([
             'ingredient_id' => ['required', 'exists:ingredients,id'],
+            'supplier_id'   => ['nullable', 'exists:suppliers,id'],
             'quantity'      => ['required', 'numeric', 'gt:0'],
             'total_cost'    => ['required', 'numeric', 'min:0'],
             'notes'         => ['nullable', 'string', 'max:255'],
@@ -150,13 +161,22 @@ class InventoryController extends Controller
 
         $costCol = $this->resolveCostColumn();
 
-        DB::transaction(function () use ($validated, $costCol, $request) {
+        DB::transaction(function () use ($validated, $costCol, $request, $restockPriceService) {
             $ingredient = Ingredient::lockForUpdate()->findOrFail($validated['ingredient_id']);
 
             $oldStock  = (float) $ingredient->current_stock;
             $addQty    = (float) $validated['quantity'];
             $totalCost = (float) $validated['total_cost'];
             $newStock  = $oldStock + $addQty;
+            $unitCost  = $addQty > 0 ? round($totalCost / $addQty, 2) : 0.0;
+
+            // Hitung perbandingan harga satuan dengan pembelian sebelumnya sebelum mutasi baru disimpan
+            $restockAttrs = $restockPriceService->buildRestockAttributes(
+                $ingredient->id,
+                $addQty,
+                $unitCost,
+                $validated['supplier_id'] ?? null
+            );
 
             if ($costCol && $addQty > 0 && $totalCost > 0) {
                 $oldCost = (float) ($ingredient->{$costCol} ?? 0);
@@ -175,11 +195,12 @@ class InventoryController extends Controller
                 $addQty,
                 $totalCost,
                 $validated['notes'] ?: "Belanja / Restock {$ingredient->name}",
-                (string) $request->user()->id
+                (string) $request->user()->id,
+                $restockAttrs
             );
         });
 
-        return back()->with('success', 'Restock bahan baku & catatan belanja berhasil disimpan.');
+        return back()->with('success', 'Restock bahan baku, data supplier & analisis harga beli berhasil disimpan.');
     }
 
     public function opname(Request $request)
@@ -212,8 +233,15 @@ class InventoryController extends Controller
         return back()->with('success', 'Penyesuaian stok fisik (Stock Opname) berhasil dicatat.');
     }
 
-    private function recordMovement(string $ingredientId, string $desiredType, float $qty, float $totalCost, string $notes, string $userId): void
-    {
+    private function recordMovement(
+        string $ingredientId,
+        string $desiredType,
+        float $qty,
+        float $totalCost,
+        string $notes,
+        string $userId,
+        array $extraAttributes = []
+    ): void {
         $payload = [
             'ingredient_id' => $ingredientId,
         ];
@@ -238,6 +266,12 @@ class InventoryController extends Controller
         }
         if (Schema::hasColumn('stock_movements', 'unit_cost') && abs($qty) > 0) {
             $payload['unit_cost'] = round($totalCost / abs($qty), 2);
+        }
+
+        foreach (['supplier_id', 'unit_cost', 'previous_unit_cost', 'price_diff'] as $col) {
+            if (array_key_exists($col, $extraAttributes) && Schema::hasColumn('stock_movements', $col)) {
+                $payload[$col] = $extraAttributes[$col];
+            }
         }
 
         if (Schema::hasColumn('stock_movements', 'notes')) {
@@ -291,8 +325,9 @@ class InventoryController extends Controller
         }
 
         $excluded = [
-            'id', 'ingredient_id', 'user_id', 'created_by', 'type', 'total_cost',
-            'unit_cost', 'notes', 'reason', 'description', 'reference_id', 'created_at', 'updated_at',
+            'id', 'ingredient_id', 'supplier_id', 'user_id', 'created_by', 'type', 'total_cost',
+            'unit_cost', 'previous_unit_cost', 'price_diff', 'notes', 'reason', 'description',
+            'reference_id', 'created_at', 'updated_at',
         ];
 
         return collect(Schema::getColumnListing('stock_movements'))

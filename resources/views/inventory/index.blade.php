@@ -11,7 +11,7 @@
         <div>
             <h2 class="text-lg font-bold text-ink-primary">Stok Bahan Baku Warung</h2>
             <p class="text-xs text-ink-secondary mt-0.5">
-                Klik <strong>+ Restock</strong> untuk menambah stok sekaligus mencatat pengeluaran belanja bulanan.
+                Klik <strong>+ Restock</strong> untuk menambah stok, memilih supplier, sekaligus mencatat perbandingan harga beli.
                 @if ($lowStockCount > 0)
                     <span class="ml-1 px-2 py-0.5 rounded-badge bg-semantic-warningBg text-semantic-warningText font-bold">
                         {{ $lowStockCount }} Bahan Menipis
@@ -137,13 +137,20 @@
 
     <!-- Log Pergerakan Stok & Belanja Terbaru -->
     <div class="bg-surface border border-border rounded-control overflow-hidden">
-        <div class="p-4 border-b border-border flex items-center justify-between">
-            <h3 class="text-sm font-bold text-ink-primary">Riwayat Mutasi Stok & Belanja Terakhir</h3>
-            @if (auth()->user()->hasMenu('recap'))
-                <a href="{{ route('recap.index') }}" class="text-xs font-bold text-brand-primary hover:underline">
-                    Lihat Rekap Belanja Bulanan &rarr;
-                </a>
-            @endif
+        <div class="p-4 border-b border-border flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-sm font-bold text-ink-primary">Riwayat Mutasi Stok, Supplier &amp; Analisis Harga Belanja</h3>
+            <div class="flex items-center gap-3">
+                @if (\Illuminate\Support\Facades\Route::has('suppliers.index'))
+                    <a href="{{ route('suppliers.index') }}" class="text-xs font-bold text-brand-primary hover:underline">
+                        Kelola Data Supplier &rarr;
+                    </a>
+                @endif
+                @if (auth()->user()->hasMenu('recap'))
+                    <a href="{{ route('recap.index') }}" class="text-xs font-bold text-ink-secondary hover:text-ink-primary hover:underline">
+                        Lihat Rekap Belanja Bulanan &rarr;
+                    </a>
+                @endif
+            </div>
         </div>
         <div class="overflow-x-auto">
             <table class="w-full text-left border-collapse text-xs">
@@ -151,8 +158,10 @@
                     <tr class="border-b border-border bg-subtle text-[11px] font-bold uppercase text-ink-secondary">
                         <th class="py-3 px-4">Waktu</th>
                         <th class="py-3 px-4">Bahan Baku</th>
+                        <th class="py-3 px-4">Supplier</th>
                         <th class="py-3 px-4">Jenis</th>
                         <th class="py-3 px-4 text-right">Perubahan</th>
+                        <th class="py-3 px-4 text-right">Harga Satuan &amp; Selisih</th>
                         <th class="py-3 px-4 text-right">Total Belanja</th>
                         <th class="py-3 px-4">Keterangan</th>
                     </tr>
@@ -160,28 +169,60 @@
                 <tbody class="divide-y divide-border">
                     @forelse ($movements as $mov)
                         @php
-                            $qtyVal = (float) ($mov->resolved_qty ?? 0);
-                            $costVal = (float) ($mov->total_cost ?? 0);
+                            $qtyVal       = (float) ($mov->resolved_qty ?? 0);
+                            $costVal      = (float) ($mov->total_cost ?? 0);
+                            $unitCostVal  = (float) ($mov->unit_cost ?? 0);
+                            $prevCostVal  = $mov->previous_unit_cost !== null ? (float) $mov->previous_unit_cost : null;
+                            $priceDiffVal = (float) ($mov->price_diff ?? 0);
                         @endphp
                         <tr>
-                            <td class="py-2.5 px-4 font-mono text-ink-secondary">{{ $mov->created_at?->format('d M Y H:i') }}</td>
+                            <td class="py-2.5 px-4 font-mono text-ink-secondary whitespace-nowrap">{{ $mov->created_at?->format('d M Y H:i') }}</td>
                             <td class="py-2.5 px-4 font-bold text-ink-primary">{{ $mov->ingredient?->name ?? '-' }}</td>
+                            <td class="py-2.5 px-4 text-ink-secondary">
+                                @if ($mov->supplier)
+                                    <span class="px-2 py-0.5 rounded-badge bg-brand-tint text-brand-primary font-semibold">
+                                        {{ $mov->supplier->name }}
+                                    </span>
+                                @else
+                                    <span class="text-ink-muted">-</span>
+                                @endif
+                            </td>
                             <td class="py-2.5 px-4">
                                 <span class="px-2 py-0.5 rounded-badge font-mono font-bold {{ $qtyVal >= 0 ? 'bg-semantic-successBg text-semantic-successText' : 'bg-subtle text-ink-secondary' }}">
                                     {{ $mov->type ?? ($qtyVal >= 0 ? 'IN' : 'OUT') }}
                                 </span>
                             </td>
-                            <td class="py-2.5 px-4 text-right font-mono font-bold {{ $qtyVal >= 0 ? 'text-semantic-successText' : 'text-semantic-dangerText' }}">
+                            <td class="py-2.5 px-4 text-right font-mono font-bold whitespace-nowrap {{ $qtyVal >= 0 ? 'text-semantic-successText' : 'text-semantic-dangerText' }}">
                                 {{ $qtyVal > 0 ? '+' : '' }}{{ number_format($qtyVal, 0, ',', '.') }} {{ $mov->ingredient?->unit }}
                             </td>
-                            <td class="py-2.5 px-4 text-right font-mono font-bold text-ink-primary">
+                            <td class="py-2.5 px-4 text-right font-mono whitespace-nowrap">
+                                @if ($unitCostVal > 0 && $qtyVal > 0)
+                                    <div class="font-bold text-ink-primary">Rp {{ number_format($unitCostVal, 0, ',', '.') }}/{{ $mov->ingredient?->unit }}</div>
+                                    @if ($prevCostVal !== null && $priceDiffVal > 0)
+                                        <span class="inline-block mt-0.5 px-1.5 py-0.5 rounded-badge text-[10px] font-bold bg-semantic-dangerBg text-semantic-dangerText">
+                                            Naik +Rp {{ number_format($priceDiffVal, 0, ',', '.') }}
+                                        </span>
+                                    @elseif ($prevCostVal !== null && $priceDiffVal < 0)
+                                        <span class="inline-block mt-0.5 px-1.5 py-0.5 rounded-badge text-[10px] font-bold bg-semantic-successBg text-semantic-successText">
+                                            Turun -Rp {{ number_format(abs($priceDiffVal), 0, ',', '.') }}
+                                        </span>
+                                    @elseif ($prevCostVal !== null)
+                                        <span class="inline-block mt-0.5 px-1.5 py-0.5 rounded-badge text-[10px] font-semibold bg-subtle text-ink-secondary">
+                                            Harga Tetap
+                                        </span>
+                                    @endif
+                                @else
+                                    <span class="text-ink-muted">-</span>
+                                @endif
+                            </td>
+                            <td class="py-2.5 px-4 text-right font-mono font-bold text-ink-primary whitespace-nowrap">
                                 {{ $costVal > 0 ? 'Rp ' . number_format($costVal, 0, ',', '.') : '-' }}
                             </td>
                             <td class="py-2.5 px-4 text-ink-secondary">{{ $mov->notes ?? $mov->description ?? '-' }}</td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="6" class="py-6 text-center text-ink-muted">Belum ada catatan mutasi stok.</td>
+                            <td colspan="8" class="py-6 text-center text-ink-muted">Belum ada catatan mutasi stok.</td>
                         </tr>
                     @endforelse
                 </tbody>
@@ -194,7 +235,7 @@
         <div @click.away="restockModal.open = false" class="w-full max-w-md bg-surface border border-border rounded-modal shadow-floating p-6 space-y-4">
             <div class="flex items-center justify-between border-b border-border pb-3">
                 <div>
-                    <span class="text-xs font-bold uppercase text-brand-primary">Tambah Stok & Catat Belanja</span>
+                    <span class="text-xs font-bold uppercase text-brand-primary">Tambah Stok &amp; Catat Belanja</span>
                     <h3 class="text-lg font-bold text-ink-primary" x-text="restockModal.name"></h3>
                 </div>
                 <button type="button" @click="restockModal.open = false" class="px-2.5 py-1 rounded-badge bg-subtle text-xs font-semibold cursor-pointer">Tutup</button>
@@ -203,6 +244,24 @@
             <form method="POST" action="{{ route('inventory.restock') }}" class="space-y-4">
                 @csrf
                 <input type="hidden" name="ingredient_id" :value="restockModal.id">
+
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label class="block text-xs font-bold uppercase text-ink-secondary">Supplier / Pemasok</label>
+                        @if (\Illuminate\Support\Facades\Route::has('suppliers.index'))
+                            <a href="{{ route('suppliers.index') }}" class="text-[11px] font-bold text-brand-primary hover:underline">+ Kelola Supplier</a>
+                        @endif
+                    </div>
+                    <select name="supplier_id" x-model="restockModal.supplier_id"
+                            class="w-full h-11 px-3 rounded-control border border-border-strong bg-surface text-sm text-ink-primary">
+                        <option value="">-- Pembelian Umum / Tanpa Supplier --</option>
+                        @foreach (($suppliers ?? []) as $sup)
+                            <option value="{{ $sup->id }}">
+                                {{ $sup->name }}{{ $sup->category ? ' (' . $sup->category . ')' : '' }}
+                            </option>
+                        @endforeach
+                    </select>
+                </div>
 
                 <div>
                     <label class="block text-xs font-bold uppercase text-ink-secondary mb-1.5">
@@ -221,6 +280,24 @@
                            class="w-full h-11 px-3 rounded-control border border-border-strong font-mono text-sm font-bold">
                 </div>
 
+                <!-- Pratinjau Perbandingan Harga Satuan -->
+                <div class="p-3 rounded-control bg-subtle border border-border text-xs space-y-1">
+                    <div class="flex items-center justify-between">
+                        <span class="text-ink-secondary">Harga Satuan Beli Ini:</span>
+                        <strong class="font-mono text-ink-primary"
+                                x-text="'Rp ' + Math.round(currentRestockUnitCost()).toLocaleString('id-ID') + ' / ' + restockModal.unit"></strong>
+                    </div>
+                    <template x-if="restockModal.unit_cost > 0">
+                        <div class="flex items-center justify-between pt-1 border-t border-border/70">
+                            <span class="text-ink-secondary">Perbandingan Harga Lalu:</span>
+                            <span :class="restockPriceDiff() > 0 ? 'text-semantic-dangerText font-bold' : (restockPriceDiff() < 0 ? 'text-semantic-successText font-bold' : 'text-ink-secondary font-semibold')"
+                                  class="font-mono"
+                                  x-text="restockPriceDiff() > 0 ? ('Naik +Rp ' + Math.round(restockPriceDiff()).toLocaleString('id-ID')) : (restockPriceDiff() < 0 ? ('Turun -Rp ' + Math.round(Math.abs(restockPriceDiff())).toLocaleString('id-ID')) : 'Tetap (Rp 0)')">
+                            </span>
+                        </div>
+                    </template>
+                </div>
+
                 <div>
                     <label class="block text-xs font-bold uppercase text-ink-secondary mb-1.5">Catatan Belanja (Opsional)</label>
                     <input type="text" name="notes" x-model="restockModal.notes"
@@ -231,7 +308,7 @@
                 <div class="flex justify-end gap-2 pt-2">
                     <button type="button" @click="restockModal.open = false" class="h-11 px-4 rounded-control border border-border-strong text-xs font-bold text-ink-secondary cursor-pointer">Batal</button>
                     <button type="submit" class="h-11 px-5 rounded-control bg-brand-primary hover:bg-brand-hover text-white text-xs font-bold cursor-pointer">
-                        Simpan Restock & Belanja
+                        Simpan Restock &amp; Belanja
                     </button>
                 </div>
             </form>
@@ -383,6 +460,7 @@ function inventoryApp() {
         restockModal: {
             open: false,
             id: '',
+            supplier_id: '',
             name: '',
             unit: '',
             unit_cost: 0,
@@ -412,6 +490,7 @@ function inventoryApp() {
             this.restockModal = {
                 open: true,
                 id: item.id,
+                supplier_id: '',
                 name: item.name,
                 unit: item.unit,
                 unit_cost: Number(item.unit_cost) || 0,
@@ -424,6 +503,17 @@ function inventoryApp() {
         recalcRestockCost() {
             const qty = Number(this.restockModal.quantity) || 0;
             this.restockModal.total_cost = Math.round(qty * this.restockModal.unit_cost);
+        },
+
+        currentRestockUnitCost() {
+            const qty = Number(this.restockModal.quantity) || 0;
+            const total = Number(this.restockModal.total_cost) || 0;
+            return qty > 0 ? (total / qty) : 0;
+        },
+
+        restockPriceDiff() {
+            if (this.restockModal.unit_cost <= 0) return 0;
+            return this.currentRestockUnitCost() - this.restockModal.unit_cost;
         },
 
         openOpnameModal(item) {

@@ -54,7 +54,7 @@
                 <table class="w-full text-left border-collapse">
                     <thead>
                         <tr class="bg-subtle border-b border-border text-xs font-semibold text-ink-secondary uppercase">
-                            <th class="py-3 px-4">No. Nota & Jam</th>
+                            <th class="py-3 px-4">No. Nota, Jam &amp; Pelanggan</th>
                             <th class="py-3 px-4">Rincian Pesanan</th>
                             <th class="py-3 px-4">Tipe / Bayar</th>
                             <th class="py-3 px-4 text-right">Total</th>
@@ -69,7 +69,10 @@
                             <tr class="{{ $tx->status === 'VOID' ? 'bg-semantic-dangerBg/25' : 'hover:bg-canvas/60' }}">
                                 <td class="py-3.5 px-4 whitespace-nowrap">
                                     <p class="font-mono font-bold text-ink-primary">{{ $tx->invoice_number }}</p>
-                                    <p class="text-xs text-ink-secondary">{{ $tx->created_at->format('H:i') }} • {{ $tx->user->name }}</p>
+                                    <p class="text-xs text-ink-secondary">{{ $tx->created_at->format('H:i') }} &bull; {{ $tx->user->name }}</p>
+                                    <span class="inline-block mt-1 px-2 py-0.5 rounded-badge text-[11px] font-semibold bg-brand-tint text-brand-primary">
+                                        {{ $tx->customer_name ?: 'Pelanggan Umum' }}
+                                    </span>
                                 </td>
                                 <td class="py-3.5 px-4 text-xs space-y-1">
                                     @foreach ($tx->items as $it)
@@ -79,7 +82,7 @@
                                                 <span class="text-brand-primary">(+ {{ collect($it->modifiers_json)->pluck('name')->implode(', ') }})</span>
                                             @endif
                                             @if ($it->notes)
-                                                <span class="text-ink-muted italic">— {{ $it->notes }}</span>
+                                                <span class="text-ink-muted italic">&mdash; {{ $it->notes }}</span>
                                             @endif
                                         </div>
                                     @endforeach
@@ -143,7 +146,7 @@
                 </div>
                 <div class="flex justify-end gap-2">
                     <button type="button" @click="voidModal = false" class="h-11 px-4 rounded-control border border-border-strong text-sm font-semibold cursor-pointer">Batal</button>
-                    <button type="submit" class="h-11 px-5 rounded-control bg-semantic-dangerText text-white text-sm font-semibold cursor-pointer">Ya, Void & Kembalikan Stok</button>
+                    <button type="submit" class="h-11 px-5 rounded-control bg-semantic-dangerText text-white text-sm font-semibold cursor-pointer">Ya, Void &amp; Kembalikan Stok</button>
                 </div>
             </form>
         </div>

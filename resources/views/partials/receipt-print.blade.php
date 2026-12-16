@@ -72,6 +72,10 @@
             <td style="text-align: right;" x-text="printData?.cashier_name || '{{ auth()->user()->name ?? 'Kasir' }}'"></td>
         </tr>
         <tr>
+            <td>Pelanggan</td>
+            <td style="text-align: right; font-weight: bold;" x-text="printData?.customer_name || 'Pelanggan Umum'"></td>
+        </tr>
+        <tr>
             <td>Layanan</td>
             <td style="text-align: right; font-weight: bold;" x-text="printData?.order_type || 'Dine-In'"></td>
         </tr>

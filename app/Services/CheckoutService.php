@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\CashShift;
+use App\Models\Customer;
 use App\Models\Ingredient;
 use App\Models\Product;
 use App\Models\ProductModifier;
@@ -17,10 +18,10 @@ class CheckoutService
 {
     /**
      * Memproses transaksi kasir secara atomik (ACID):
-     * 1. Cek idempotency (mencegah duplikasi saat sync offline di Fase 4)
-     * 2. Hitung total & snapshot HPP per item (menu + topping)
-     * 3. Potong stok bahan baku otomatis (izinkan minus jika stok sistem telat di-input)
-     * 4. Catat ledger mutasi stok (OUT)
+     * 1. Cek idempotency (mencegah duplikasi saat sync offline)
+     * 2. Tautkan data pelanggan (atau default Pelanggan Umum)
+     * 3. Hitung total & snapshot HPP per item (menu + topping)
+     * 4. Potong stok bahan baku otomatis & catat mutasi OUT
      */
     public function processCheckout(array $payload, string $userId): Transaction
     {
@@ -28,12 +29,20 @@ class CheckoutService
             $txId = $payload['id'] ?? (string) Str::uuid();
 
             // Idempotency check: kembalikan transaksi lama jika UUID sudah pernah diproses
-            $existing = Transaction::with('items.product')->find($txId);
+            $existing = Transaction::with(['items.product', 'user', 'customer'])->find($txId);
             if ($existing) {
                 return $existing;
             }
 
             $activeShift = CashShift::where('status', 'OPEN')->latest('opened_at')->first();
+
+            // Resolusi data pelanggan (default: Pelanggan Umum)
+            $customer = ! empty($payload['customer_id'])
+                ? Customer::find($payload['customer_id'])
+                : null;
+            $customerName = $customer
+                ? $customer->name
+                : (trim((string) ($payload['customer_name'] ?? '')) ?: 'Pelanggan Umum');
 
             // Generate nomor nota harian: INV-YYYYMMDD-0001
             $todayPrefix = 'INV-' . now()->format('Ymd') . '-';
@@ -110,6 +119,8 @@ class CheckoutService
                 'invoice_number' => $invoiceNumber,
                 'user_id' => $userId,
                 'shift_id' => $activeShift?->id,
+                'customer_id' => $customer?->id,
+                'customer_name' => $customerName,
                 'order_type' => $payload['order_type'] ?? 'DINE_IN',
                 'payment_method' => $paymentMethod,
                 'subtotal' => $subtotal,
@@ -148,7 +159,7 @@ class CheckoutService
                 ]);
             }
 
-            return $transaction->load(['items.product', 'user']);
+            return $transaction->load(['items.product', 'user', 'customer']);
         });
     }
 

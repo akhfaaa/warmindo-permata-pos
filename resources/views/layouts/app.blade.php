@@ -89,6 +89,9 @@
             </a>
             @endif
 
+            <!-- Menu Revisi: Data Pelanggan & Supplier Restok -->
+            @includeIf('partials.revisi-nav')
+
             @if (auth()->user()->hasMenu('shifts'))
             <a href="{{ route('shifts.index') }}"
                 class="flex items-center justify-between px-3.5 h-11 rounded-control text-sm font-semibold transition-colors {{ request()->routeIs('shifts.*') ? 'bg-brand-tint text-brand-primary' : 'text-ink-secondary hover:bg-subtle hover:text-ink-primary' }}">
@@ -99,14 +102,16 @@
             @if (auth()->user()->hasMenu('inventory'))
             <a href="{{ route('inventory.index') }}"
                 class="flex items-center justify-between px-3.5 h-11 rounded-control text-sm font-semibold transition-colors {{ request()->routeIs('inventory.*') ? 'bg-brand-tint text-brand-primary' : 'text-ink-secondary hover:bg-subtle hover:text-ink-primary' }}">
-                <span>Stok & Restock</span>
+                <span>Stok &amp; Restock</span>
             </a>
             @endif
 
+            @if (\Illuminate\Support\Facades\Route::has('expenses.index'))
             <a href="{{ route('expenses.index') }}"
                 class="flex items-center justify-between px-3.5 h-11 rounded-control text-sm font-semibold transition-colors {{ request()->routeIs('expenses.*') ? 'bg-brand-tint text-brand-primary' : 'text-ink-secondary hover:bg-subtle hover:text-ink-primary' }}">
                 <span>Pengeluaran</span>
             </a>
+            @endif
 
             @if (auth()->user()->hasMenu('recap'))
             <a href="{{ route('recap.index') }}"
@@ -125,14 +130,14 @@
             @if (auth()->user()->hasMenu('catalog'))
             <a href="{{ route('catalog.index') }}"
                 class="flex items-center justify-between px-3.5 h-11 rounded-control text-sm font-semibold transition-colors {{ request()->routeIs('catalog.*') ? 'bg-brand-tint text-brand-primary' : 'text-ink-secondary hover:bg-subtle hover:text-ink-primary' }}">
-                <span>Menu & Resep</span>
+                <span>Menu &amp; Resep</span>
             </a>
             @endif
 
             @if (auth()->user()->hasMenu('printer'))
             <a href="{{ route('settings.printer') }}"
                 class="flex items-center justify-between px-3.5 h-11 rounded-control text-sm font-semibold transition-colors {{ request()->routeIs('settings.*') ? 'bg-brand-tint text-brand-primary' : 'text-ink-secondary hover:bg-subtle hover:text-ink-primary' }}">
-                <span>Printer & Sync</span>
+                <span>Printer &amp; Sync</span>
                 <span x-show="(pendingSyncCount + failedSyncCount) > 0" x-cloak x-text="pendingSyncCount + failedSyncCount"
                     :class="failedSyncCount > 0 ? 'bg-semantic-dangerBg text-semantic-dangerText' : 'bg-semantic-warningBg text-semantic-warningText'"
                     class="px-2 py-0.5 rounded-full font-mono text-[11px] font-bold"></span>
@@ -150,7 +155,7 @@
         <div class="p-3 border-t border-border">
             <div class="px-3 py-2 mb-2 rounded-control bg-subtle">
                 <p class="text-xs font-semibold text-ink-primary truncate">{{ auth()->user()->name }}</p>
-                <p class="text-[11px] text-ink-secondary font-mono">{{ auth()->user()->username }} • {{ auth()->user()->roleLabel() }}</p>
+                <p class="text-[11px] text-ink-secondary font-mono">{{ auth()->user()->username }} &bull; {{ auth()->user()->roleLabel() }}</p>
             </div>
             <form method="POST" action="{{ route('logout') }}">
                 @csrf
