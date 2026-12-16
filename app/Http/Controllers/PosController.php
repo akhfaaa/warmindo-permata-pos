@@ -3,10 +3,12 @@
 namespace App\Http\Controllers;
 
 use App\Models\Category;
+use App\Models\Customer;
 use App\Models\Product;
 use App\Models\ProductModifier;
 use App\Services\CheckoutService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 
 class PosController extends Controller
 {
@@ -34,13 +36,19 @@ class PosController extends Controller
                 'price' => (float) $m->price,
             ]);
 
-        return view('pos.index', compact('categories', 'products', 'modifiers'));
+        $customers = Schema::hasTable('customers')
+            ? Customer::where('is_active', true)->orderBy('name')->get(['id', 'name', 'phone'])
+            : collect();
+
+        return view('pos.index', compact('categories', 'products', 'modifiers', 'customers'));
     }
 
     public function checkout(Request $request, CheckoutService $checkoutService)
     {
         $validated = $request->validate([
             'id' => ['nullable', 'uuid'],
+            'customer_id' => ['nullable', 'uuid', 'exists:customers,id'],
+            'customer_name' => ['nullable', 'string', 'max:100'],
             'order_type' => ['required', 'in:DINE_IN,TAKEAWAY'],
             'payment_method' => ['required', 'in:TUNAI,QRIS'],
             'cash_received' => ['nullable', 'numeric', 'min:0'],
@@ -61,6 +69,7 @@ class PosController extends Controller
             'transaction' => [
                 'id' => $transaction->id,
                 'invoice_number' => $transaction->invoice_number,
+                'customer_name' => $transaction->customer_name ?? 'Pelanggan Umum',
                 'order_type' => $transaction->order_type,
                 'payment_method' => $transaction->payment_method,
                 'subtotal' => (float) $transaction->subtotal,

@@ -15,7 +15,7 @@
         <!-- Offline Mode Notice -->
         <div x-show="!isOnline" x-cloak role="status"
              class="mb-3 px-3.5 py-2.5 rounded-control bg-semantic-warningBg text-semantic-warningText text-xs font-semibold flex items-center justify-between">
-            <span>Mode Offline Aktif: Transaksi tetap berjalan & disimpan ke antrean lokal perangkat.</span>
+            <span>Mode Offline Aktif: Transaksi tetap berjalan &amp; disimpan ke antrean lokal perangkat.</span>
         </div>
 
         <!-- Search & Category Filter Bar -->
@@ -145,6 +145,44 @@
                     Bungkus (Takeaway)
                 </button>
             </div>
+
+            <!-- Pemilih Pelanggan + Tambah Cepat -->
+            <div class="space-y-1">
+                <div class="flex items-center justify-between">
+                    <label for="pos-customer-select" class="text-[11px] font-bold uppercase tracking-wide text-ink-secondary">
+                        Pelanggan
+                    </label>
+                    <button
+                        type="button"
+                        @click="openQuickCustomerModal()"
+                        class="text-[11px] font-bold text-brand-primary hover:underline cursor-pointer"
+                    >
+                        + Pelanggan Baru
+                    </button>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <select
+                        id="pos-customer-select"
+                        x-model="selectedCustomerId"
+                        @change="saveCartState()"
+                        class="flex-1 min-w-0 h-9 px-2.5 rounded-control border border-border-strong bg-subtle/50 text-xs font-semibold text-ink-primary focus:bg-surface focus:border-brand-primary focus:ring-0"
+                    >
+                        <option value="">Pelanggan Umum (Walk-in)</option>
+                        <template x-for="cust in customersMaster" :key="cust.id">
+                            <option :value="cust.id" x-text="cust.name + (cust.phone ? ' (' + cust.phone + ')' : '')"></option>
+                        </template>
+                    </select>
+                    <button
+                        type="button"
+                        @click="openQuickCustomerModal()"
+                        title="Tambah pelanggan baru"
+                        aria-label="Tambah pelanggan baru"
+                        class="h-9 px-2.5 rounded-control bg-brand-tint hover:bg-brand-primary text-brand-primary hover:text-white text-xs font-bold transition-colors shrink-0 cursor-pointer"
+                    >
+                        + Baru
+                    </button>
+                </div>
+            </div>
         </div>
 
         <!-- Daftar Item Keranjang -->
@@ -236,11 +274,14 @@
         x-cloak
         class="md:hidden fixed bottom-15 inset-x-3 z-20 bg-ink-primary text-white rounded-control shadow-floating p-3 flex items-center justify-between gap-3"
     >
-        <div @click="mobileCartDrawer = true" class="cursor-pointer">
-            <p class="text-xs text-white/80"><span class="font-mono font-bold" x-text="totalItemsCount()"></span> Item • <span x-text="orderType === 'DINE_IN' ? 'Dine-In' : 'Bungkus'"></span></p>
+        <div @click="mobileCartDrawer = true" class="cursor-pointer min-w-0">
+            <p class="text-xs text-white/80 truncate">
+                <span class="font-mono font-bold" x-text="totalItemsCount()"></span> Item &bull;
+                <span x-text="selectedCustomerName()"></span>
+            </p>
             <p class="font-mono tabular-nums text-lg font-bold" x-text="formatRp(cartTotal())"></p>
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-2 shrink-0">
             <button type="button" @click="mobileCartDrawer = true" class="h-11 px-3 rounded-badge bg-white/15 text-xs font-semibold">
                 Rincian
             </button>
@@ -257,13 +298,37 @@
                 <h2 class="text-base font-bold">Rincian Pesanan (<span x-text="totalItemsCount()"></span>)</h2>
                 <button type="button" @click="mobileCartDrawer = false" class="text-sm font-semibold text-ink-secondary">Tutup</button>
             </div>
-            <div class="p-3 border-b border-border grid grid-cols-2 gap-2 bg-subtle">
-                <button type="button" @click="orderType = 'DINE_IN'; saveCartState()"
-                        :class="orderType === 'DINE_IN' ? 'bg-surface text-ink-primary' : 'text-ink-secondary'"
-                        class="h-10 rounded-badge text-xs font-bold">Makan di Tempat</button>
-                <button type="button" @click="orderType = 'TAKEAWAY'; saveCartState()"
-                        :class="orderType === 'TAKEAWAY' ? 'bg-surface text-ink-primary' : 'text-ink-secondary'"
-                        class="h-10 rounded-badge text-xs font-bold">Bungkus</button>
+            <div class="p-3 border-b border-border space-y-2.5 bg-subtle">
+                <div class="grid grid-cols-2 gap-2">
+                    <button type="button" @click="orderType = 'DINE_IN'; saveCartState()"
+                            :class="orderType === 'DINE_IN' ? 'bg-surface text-ink-primary' : 'text-ink-secondary'"
+                            class="h-10 rounded-badge text-xs font-bold">Makan di Tempat</button>
+                    <button type="button" @click="orderType = 'TAKEAWAY'; saveCartState()"
+                            :class="orderType === 'TAKEAWAY' ? 'bg-surface text-ink-primary' : 'text-ink-secondary'"
+                            class="h-10 rounded-badge text-xs font-bold">Bungkus</button>
+                </div>
+
+                <!-- Pemilih Pelanggan Mobile -->
+                <div class="flex items-center gap-1.5">
+                    <select
+                        x-model="selectedCustomerId"
+                        @change="saveCartState()"
+                        aria-label="Pilih pelanggan"
+                        class="flex-1 min-w-0 h-10 px-2.5 rounded-badge border border-border-strong bg-surface text-xs font-semibold text-ink-primary"
+                    >
+                        <option value="">Pelanggan Umum (Walk-in)</option>
+                        <template x-for="cust in customersMaster" :key="cust.id">
+                            <option :value="cust.id" x-text="cust.name + (cust.phone ? ' (' + cust.phone + ')' : '')"></option>
+                        </template>
+                    </select>
+                    <button
+                        type="button"
+                        @click="openQuickCustomerModal()"
+                        class="h-10 px-3 rounded-badge bg-brand-primary text-white text-xs font-bold shrink-0"
+                    >
+                        + Baru
+                    </button>
+                </div>
             </div>
             <div class="flex-1 overflow-y-auto p-4 divide-y divide-border">
                 <template x-for="(item, idx) in cart" :key="item.uid">
@@ -284,13 +349,13 @@
             <div class="p-4 border-t border-border bg-subtle">
                 <button type="button" @click="mobileCartDrawer = false; openCheckoutModal()"
                         class="w-full h-14 rounded-control bg-brand-primary text-white font-bold text-base">
-                    Lanjut Bayar • <span class="font-mono" x-text="formatRp(cartTotal())"></span>
+                    Lanjut Bayar &bull; <span class="font-mono" x-text="formatRp(cartTotal())"></span>
                 </button>
             </div>
         </div>
     </div>
 
-    <!-- MODAL / SHEET 1: ModifierSheet (Pilih Topping & Catatan) -->
+    <!-- MODAL 1: ModifierSheet (Pilih Topping & Catatan) -->
     <div x-show="modifierModal.open" x-cloak class="fixed inset-0 z-50 bg-ink-primary/55 flex items-end sm:items-center justify-center p-0 sm:p-4">
         <div @click.away="modifierModal.open = false" class="w-full sm:max-w-md bg-surface border border-border rounded-t-modal sm:rounded-modal shadow-floating p-5 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto">
             <div class="flex items-start justify-between gap-3">
@@ -348,7 +413,7 @@
                 @click="confirmAddToCart()"
                 class="w-full h-14 rounded-control bg-brand-primary hover:bg-brand-hover text-white font-bold text-base transition-colors cursor-pointer"
             >
-                Tambah ke Pesanan • <span class="font-mono" x-text="formatRp(modifierModalTotal())"></span>
+                Tambah ke Pesanan &bull; <span class="font-mono" x-text="formatRp(modifierModalTotal())"></span>
             </button>
         </div>
     </div>
@@ -357,7 +422,10 @@
     <div x-show="checkoutModal.open" x-cloak class="fixed inset-0 z-50 bg-ink-primary/60 flex items-center justify-center p-4">
         <div @click.away="if(!checkoutModal.submitting) checkoutModal.open = false" class="w-full max-w-md bg-surface border border-border rounded-modal shadow-floating p-6 space-y-5">
             <div class="flex items-center justify-between">
-                <span class="text-xs font-bold uppercase tracking-wider text-ink-secondary">Pembayaran Kasir</span>
+                <div>
+                    <span class="text-xs font-bold uppercase tracking-wider text-ink-secondary block">Pembayaran Kasir</span>
+                    <span class="text-xs font-semibold text-brand-primary" x-text="'Pelanggan: ' + selectedCustomerName()"></span>
+                </div>
                 <button type="button" @click="checkoutModal.open = false" class="text-xs font-semibold text-ink-secondary hover:text-ink-primary cursor-pointer">Tutup (Esc)</button>
             </div>
 
@@ -491,6 +559,7 @@
                     <p class="font-bold text-sm">WARMINDO PERMATA</p>
                     <p class="text-[11px] text-ink-secondary" x-text="receiptModal.data?.invoice_number + ' • ' + receiptModal.data?.created_at"></p>
                     <p class="text-[11px] text-ink-secondary" x-text="'Kasir: ' + receiptModal.data?.cashier_name + ' (' + receiptModal.data?.order_type + ')'"></p>
+                    <p class="text-[11px] font-semibold text-ink-primary" x-text="'Pelanggan: ' + (receiptModal.data?.customer_name || 'Pelanggan Umum')"></p>
                 </div>
 
                 <div class="space-y-1.5 py-1">
@@ -540,6 +609,72 @@
             </div>
         </div>
     </div>
+
+    <!-- MODAL 4: Tambah Pelanggan Cepat dari Layar POS -->
+    <div x-show="quickCustomerModal.open" x-cloak class="fixed inset-0 z-50 bg-ink-primary/60 flex items-center justify-center p-4">
+        <div @click.away="if(!quickCustomerModal.submitting) quickCustomerModal.open = false" class="w-full max-w-md bg-surface border border-border rounded-modal shadow-floating p-6 space-y-4">
+            <div class="flex items-center justify-between border-b border-border pb-3">
+                <div>
+                    <span class="text-xs font-bold uppercase text-brand-primary">Master Pelanggan</span>
+                    <h3 class="text-lg font-bold text-ink-primary">Tambah Pelanggan Baru</h3>
+                </div>
+                <button type="button" @click="quickCustomerModal.open = false" class="px-2.5 py-1 rounded-badge bg-subtle text-xs font-semibold cursor-pointer">Tutup</button>
+            </div>
+
+            <div x-show="quickCustomerModal.errorMessage" role="alert" class="p-3 rounded-control bg-semantic-dangerBg text-semantic-dangerText text-xs font-semibold" x-text="quickCustomerModal.errorMessage"></div>
+
+            <form @submit.prevent="submitQuickCustomer()" class="space-y-4">
+                <div>
+                    <label class="block text-xs font-bold uppercase text-ink-secondary mb-1.5">Nama Pelanggan *</label>
+                    <input
+                        x-ref="quickCustomerNameInput"
+                        type="text"
+                        required
+                        maxlength="100"
+                        x-model="quickCustomerModal.name"
+                        placeholder="Contoh: Budi Santoso / Meja 4"
+                        class="w-full h-11 px-3 rounded-control border border-border-strong text-sm"
+                    >
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold uppercase text-ink-secondary mb-1.5">No. HP / WhatsApp (Opsional)</label>
+                    <input
+                        type="text"
+                        maxlength="25"
+                        x-model="quickCustomerModal.phone"
+                        placeholder="Contoh: 081234567890"
+                        class="w-full h-11 px-3 rounded-control border border-border-strong font-mono text-sm"
+                    >
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold uppercase text-ink-secondary mb-1.5">Catatan Preferensi (Opsional)</label>
+                    <input
+                        type="text"
+                        maxlength="255"
+                        x-model="quickCustomerModal.notes"
+                        placeholder="Contoh: Langganan mie goreng tanpa sayur"
+                        class="w-full h-11 px-3 rounded-control border border-border-strong text-sm"
+                    >
+                </div>
+
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" @click="quickCustomerModal.open = false" class="h-11 px-4 rounded-control border border-border-strong text-xs font-bold text-ink-secondary cursor-pointer">
+                        Batal
+                    </button>
+                    <button
+                        type="submit"
+                        :disabled="quickCustomerModal.submitting"
+                        class="h-11 px-5 rounded-control bg-brand-primary hover:bg-brand-hover text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+                    >
+                        <span x-show="!quickCustomerModal.submitting">Simpan &amp; Pilih Pelanggan</span>
+                        <span x-show="quickCustomerModal.submitting">Menyimpan...</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
 </div>
 
 <script>
@@ -547,9 +682,11 @@ function posApp() {
     return {
         productsMaster: {{ Js::from($products) }},
         modifiersMaster: {{ Js::from($modifiers) }},
+        customersMaster: {{ Js::from($customers ?? []) }},
         searchQuery: '',
         selectedCategory: 'ALL',
         orderType: 'DINE_IN',
+        selectedCustomerId: '',
         cart: [],
         mobileCartDrawer: false,
 
@@ -576,6 +713,15 @@ function posApp() {
             printError: '',
         },
 
+        quickCustomerModal: {
+            open: false,
+            name: '',
+            phone: '',
+            notes: '',
+            submitting: false,
+            errorMessage: '',
+        },
+
         async initPos() {
             const saved = localStorage.getItem('warmindo_active_cart');
             if (saved) {
@@ -583,6 +729,10 @@ function posApp() {
                     const parsed = JSON.parse(saved);
                     this.cart = parsed.cart || [];
                     this.orderType = parsed.orderType || 'DINE_IN';
+                    const savedCustId = parsed.selectedCustomerId || '';
+                    this.selectedCustomerId = this.customersMaster.some(c => String(c.id) === String(savedCustId))
+                        ? savedCustId
+                        : '';
                 } catch (e) {
                     localStorage.removeItem('warmindo_active_cart');
                 }
@@ -605,7 +755,78 @@ function posApp() {
             localStorage.setItem('warmindo_active_cart', JSON.stringify({
                 cart: this.cart,
                 orderType: this.orderType,
+                selectedCustomerId: this.selectedCustomerId,
             }));
+        },
+
+        selectedCustomerName() {
+            if (!this.selectedCustomerId) {
+                return 'Pelanggan Umum';
+            }
+            const found = this.customersMaster.find(c => String(c.id) === String(this.selectedCustomerId));
+            return found ? found.name : 'Pelanggan Umum';
+        },
+
+        openQuickCustomerModal() {
+            this.quickCustomerModal = {
+                open: true,
+                name: '',
+                phone: '',
+                notes: '',
+                submitting: false,
+                errorMessage: '',
+            };
+            this.$nextTick(() => this.$refs.quickCustomerNameInput?.focus());
+        },
+
+        async submitQuickCustomer() {
+            if (!this.quickCustomerModal.name.trim() || this.quickCustomerModal.submitting) return;
+
+            if (!navigator.onLine) {
+                this.quickCustomerModal.errorMessage = 'Menambah pelanggan baru membutuhkan koneksi internet. Gunakan Pelanggan Umum saat offline.';
+                return;
+            }
+
+            this.quickCustomerModal.submitting = true;
+            this.quickCustomerModal.errorMessage = '';
+
+            try {
+                const response = await fetch('{{ route("customers.store") }}', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
+                    },
+                    body: JSON.stringify({
+                        name: this.quickCustomerModal.name.trim(),
+                        phone: this.quickCustomerModal.phone.trim() || null,
+                        notes: this.quickCustomerModal.notes.trim() || null,
+                    }),
+                });
+
+                const data = await response.json();
+
+                if (!response.ok) {
+                    const firstValidationError = data.errors ? Object.values(data.errors).flat()[0] : null;
+                    this.quickCustomerModal.errorMessage = firstValidationError || data.message || 'Gagal menyimpan pelanggan baru.';
+                    this.quickCustomerModal.submitting = false;
+                    return;
+                }
+
+                if (data.customer) {
+                    this.customersMaster.push(data.customer);
+                    this.customersMaster.sort((a, b) => a.name.localeCompare(b.name, 'id'));
+                    this.selectedCustomerId = data.customer.id;
+                    this.saveCartState();
+                }
+
+                this.quickCustomerModal.open = false;
+            } catch (err) {
+                this.quickCustomerModal.errorMessage = 'Terjadi gangguan jaringan saat menyimpan data pelanggan.';
+            } finally {
+                this.quickCustomerModal.submitting = false;
+            }
         },
 
         handleGlobalKey(e) {
@@ -616,6 +837,9 @@ function posApp() {
                 this.modifierModal.open = false;
                 if (!this.checkoutModal.submitting) {
                     this.checkoutModal.open = false;
+                }
+                if (!this.quickCustomerModal.submitting) {
+                    this.quickCustomerModal.open = false;
                 }
                 this.receiptModal.open = false;
             }
@@ -722,6 +946,7 @@ function posApp() {
 
         clearCart() {
             this.cart = [];
+            this.selectedCustomerId = '';
             this.saveCartState();
         },
 
@@ -762,9 +987,12 @@ function posApp() {
             const cashReceived = this.checkoutModal.paymentMethod === 'TUNAI'
                 ? Number(this.checkoutModal.cashReceived)
                 : totalAmount;
+            const customerName = this.selectedCustomerName();
 
             const payload = {
                 id: txUuid,
+                customer_id: this.selectedCustomerId || null,
+                customer_name: customerName,
                 order_type: this.orderType,
                 payment_method: this.checkoutModal.paymentMethod,
                 cash_received: cashReceived,
@@ -780,6 +1008,7 @@ function posApp() {
             const localReceiptPreview = {
                 id: txUuid,
                 invoice_number: 'OFF-' + new Date().toTimeString().slice(0, 8).replace(/:/g, ''),
+                customer_name: customerName,
                 order_type: this.orderType,
                 payment_method: this.checkoutModal.paymentMethod,
                 subtotal: totalAmount,
