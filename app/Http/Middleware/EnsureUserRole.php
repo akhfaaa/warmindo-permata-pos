@@ -13,11 +13,20 @@ class EnsureUserRole
         $user = $request->user();
 
         if (! $user || ! $user->is_active) {
+            if ($request->expectsJson()) {
+                return response()->json(['message' => 'Akun Anda tidak aktif atau sesi tidak valid.'], 403);
+            }
             return redirect()->route('login');
         }
 
-        if (! empty($roles) && ! in_array($user->role, $roles, true)) {
-            abort(403, 'Akses ditolak. Halaman ini khusus untuk Pemilik (Owner).');
+        $normalizedRoles = array_map(fn (string $role) => strtoupper(trim($role)), $roles);
+
+        if (! empty($normalizedRoles) && ! in_array($user->normalizedRole(), $normalizedRoles, true)) {
+            $message = "Akses ditolak. Peran {$user->roleLabel()} tidak memiliki izin untuk melakukan aksi ini.";
+            if ($request->expectsJson()) {
+                return response()->json(['message' => $message], 403);
+            }
+            abort(403, $message);
         }
 
         return $next($request);

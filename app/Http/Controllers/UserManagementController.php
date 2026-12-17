@@ -2,92 +2,146 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\RoleMenuPermission;
 use App\Models\User;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Validation\Rule;
 use Illuminate\Database\QueryException;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\Rule;
 
 class UserManagementController extends Controller
 {
     public function index()
     {
-        $users = User::orderByRaw("FIELD(role, 'ADMINISTRATOR', 'ADMIN_UTAMA', 'ADMIN', 'CREW')")
-            ->orderBy('name')
-            ->get();
+        $users = User::orderByRaw("
+            CASE role
+                WHEN 'ADMINISTRATOR' THEN 1
+                WHEN 'ADMIN_UTAMA' THEN 2
+                WHEN 'ADMIN' THEN 3
+                WHEN 'CREW' THEN 4
+                ELSE 5
+            END
+        ")->orderBy('name')->get();
 
         return view('users.index', [
             'users'            => $users,
             'roles'            => User::ROLES,
             'availableMenus'   => User::AVAILABLE_MENUS,
             'defaultRoleMenus' => User::DEFAULT_ROLE_MENUS,
+            'roleMenuMap'      => RoleMenuPermission::map(),
         ]);
     }
 
-    public function store(Request $request)
+    public function roleMenus()
     {
+        $groupedMenus = collect(User::AVAILABLE_MENUS)
+            ->groupBy('group');
+
+        return view('users.role-menus', [
+            'roles'        => User::ROLES,
+            'crudRoles'    => User::CRUD_ROLES,
+            'groupedMenus' => $groupedMenus,
+            'roleMenuMap'  => RoleMenuPermission::map(),
+        ]);
+    }
+
+    public function updateRoleMenus(Request $request)
+    {
+        abort_unless(
+            $request->user()->isAdministrator(),
+            403,
+            'Hanya Administrator yang dapat mengatur akses menu setiap role.'
+        );
+
         $validMenuKeys = array_keys(User::AVAILABLE_MENUS);
-        $validRoles    = array_keys(User::ROLES);
 
         $validated = $request->validate([
-            'name'          => ['required', 'string', 'max:100'],
-            'username'      => ['required', 'string', 'max:50', 'alpha_dash', 'unique:users,username'],
-            'password'      => ['required', 'string', 'min:6'],
-            'role'          => ['required', Rule::in($validRoles)],
-            'allowed_menus' => ['nullable', 'array'],
-            'allowed_menus.*' => [Rule::in($validMenuKeys)],
-            'is_active'     => ['nullable', 'boolean'],
+            'menus'     => ['nullable', 'array'],
+            'menus.*'   => ['nullable', 'array'],
+            'menus.*.*' => [Rule::in($validMenuKeys)],
         ]);
 
-        $menus = array_values(array_unique($validated['allowed_menus'] ?? []));
-        if ($validated['role'] === User::ROLE_ADMINISTRATOR && ! in_array('users', $menus, true)) {
-            $menus[] = 'users';
+        $submitted = $validated['menus'] ?? [];
+
+        foreach (array_keys(User::ROLES) as $roleKey) {
+            if ($roleKey === User::ROLE_ADMINISTRATOR) {
+                $allowed = $validMenuKeys;
+            } else {
+                // Menu Manajemen User & Akses Menu dikunci khusus Administrator
+                $raw = array_values(array_unique($submitted[$roleKey] ?? []));
+                $allowed = array_values(array_filter($raw, fn(string $k) => $k !== 'users'));
+            }
+
+            $permission = RoleMenuPermission::withTrashed()->updateOrCreate(
+                ['role' => $roleKey],
+                [
+                    'allowed_menus' => $allowed,
+                    'updated_by'    => $request->user()->id,
+                ]
+            );
+
+            if ($permission->trashed()) {
+                $permission->restore();
+            }
         }
+
+        RoleMenuPermission::flushCache();
+
+        return back()->with('success', 'Pengaturan akses menu untuk seluruh role berhasil disimpan.');
+    }
+
+
+    public function store(Request $request)
+    {
+        abort_unless($request->user()->isAdministrator(), 403, 'Hanya Administrator yang dapat menambah user.');
+
+        $validRoles = array_keys(User::ROLES);
+
+        $validated = $request->validate([
+            'name'      => ['required', 'string', 'max:100'],
+            'username'  => ['required', 'string', 'max:50', 'alpha_dash', 'unique:users,username'],
+            'password'  => ['required', 'string', 'min:6'],
+            'role'      => ['required', Rule::in($validRoles)],
+            'is_active' => ['nullable', 'boolean'],
+        ]);
 
         User::create([
             'name'          => $validated['name'],
             'username'      => strtolower($validated['username']),
             'password'      => Hash::make($validated['password']),
             'role'          => $validated['role'],
-            'allowed_menus' => $menus,
+            'allowed_menus' => null,
             'is_active'     => $request->boolean('is_active', true),
         ]);
 
-        return back()->with('success', "Akun {$validated['name']} berhasil dibuat dengan hak akses menu yang disesuaikan.");
+        return back()->with('success', "Akun {$validated['name']} berhasil dibuat. Menu tampil otomatis mengikuti pengaturan role.");
     }
 
     public function update(Request $request, User $user)
     {
-        $validMenuKeys = array_keys(User::AVAILABLE_MENUS);
-        $validRoles    = array_keys(User::ROLES);
+        abort_unless($request->user()->isAdministrator(), 403, 'Hanya Administrator yang dapat mengubah user.');
+
+        $validRoles = array_keys(User::ROLES);
 
         $validated = $request->validate([
-            'name'          => ['required', 'string', 'max:100'],
-            'username'      => ['required', 'string', 'max:50', 'alpha_dash', Rule::unique('users', 'username')->ignore($user->id)],
-            'password'      => ['nullable', 'string', 'min:6'],
-            'role'          => ['required', Rule::in($validRoles)],
-            'allowed_menus' => ['nullable', 'array'],
-            'allowed_menus.*' => [Rule::in($validMenuKeys)],
-            'is_active'     => ['nullable', 'boolean'],
+            'name'      => ['required', 'string', 'max:100'],
+            'username'  => ['required', 'string', 'max:50', 'alpha_dash', Rule::unique('users,username')->ignore($user->id)],
+            'password'  => ['nullable', 'string', 'min:6'],
+            'role'      => ['required', Rule::in($validRoles)],
+            'is_active' => ['nullable', 'boolean'],
         ]);
 
-        $isSelf = $request->user()->id === $user->id;
-        $newRole = $isSelf ? User::ROLE_ADMINISTRATOR : $validated['role'];
+        $isSelf   = (string) $request->user()->id === (string) $user->id;
+        $newRole  = $isSelf ? $user->normalizedRole() : $validated['role'];
         $isActive = $isSelf ? true : $request->boolean('is_active', false);
 
-        $menus = array_values(array_unique($validated['allowed_menus'] ?? []));
-        if ($newRole === User::ROLE_ADMINISTRATOR && ! in_array('users', $menus, true)) {
-            $menus[] = 'users';
-        }
-
         $updateData = [
-            'name'          => $validated['name'],
-            'username'      => strtolower($validated['username']),
-            'role'          => $newRole,
-            'allowed_menus' => $menus,
-            'is_active'     => $isActive,
+            'name'      => $validated['name'],
+            'username'  => strtolower($validated['username']),
+            'role'      => $newRole,
+            'is_active' => $isActive,
         ];
 
         if (! empty($validated['password'])) {
@@ -96,40 +150,39 @@ class UserManagementController extends Controller
 
         $user->update($updateData);
 
-        return back()->with('success', "Perubahan role & daftar menu untuk {$user->name} berhasil disimpan.");
+        return back()->with('success', "Perubahan akun {$user->name} berhasil disimpan.");
     }
 
-   public function destroy(Request $request, User $user)
+    public function destroy(Request $request, User $user)
     {
+        abort_unless($request->user()->isAdministrator(), 403, 'Hanya Administrator yang dapat menghapus user.');
+
         if ((string) $user->id === (string) $request->user()->id) {
             return back()->withErrors([
                 'user' => 'Anda tidak dapat menghapus atau menonaktifkan akun yang sedang digunakan login.',
             ]);
         }
 
-        $hasHistory = false;
-        foreach (['cash_shifts', 'transactions', 'stock_movements'] as $relatedTable) {
-            if (Schema::hasTable($relatedTable) && Schema::hasColumn($relatedTable, 'user_id')) {
-                if (DB::table($relatedTable)->where('user_id', $user->id)->exists()) {
-                    $hasHistory = true;
-                    break;
-                }
-            }
-        }
+        $name = $user->name;
+        $user->is_active = false;
+        $user->save();
+        $user->delete();
 
-        if ($hasHistory) {
-            return $this->deactivateOrRejectUser($user);
-        }
-
-        try {
-            $name = $user->name;
-            $user->delete();
-
-            return back()->with('success', "Akun {$name} berhasil dihapus permanen.");
-        } catch (QueryException $e) {
-            return $this->deactivateOrRejectUser($user);
-        }
+        return back()->with('success', "Akun {$name} berhasil dihapus sementara (soft delete). Riwayat shift & transaksi tetap aman.");
     }
+
+    public function restore(Request $request, string $id)
+    {
+        abort_unless($request->user()->isAdministrator(), 403, 'Hanya Administrator yang dapat memulihkan user.');
+
+        $user = User::onlyTrashed()->findOrFail($id);
+        $user->restore();
+        $user->is_active = true;
+        $user->save();
+
+        return back()->with('success', "Akun {$user->name} berhasil dipulihkan dan diaktifkan kembali.");
+    }
+
 
     private function deactivateOrRejectUser(User $user)
     {

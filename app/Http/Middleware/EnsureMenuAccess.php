@@ -13,11 +13,19 @@ class EnsureMenuAccess
         $user = $request->user();
 
         if (! $user || ! $user->is_active) {
-            abort(403, 'Akun Anda tidak aktif atau tidak memiliki sesi valid.');
+            $message = 'Akun Anda tidak aktif atau tidak memiliki sesi valid.';
+            if ($request->expectsJson()) {
+                return response()->json(['message' => $message], 403);
+            }
+            abort(403, $message);
         }
 
         if (! $user->hasMenu($menuKey)) {
-            abort(403, 'Anda tidak memiliki hak akses ke menu ini. Hubungi Administrator.');
+            $message = 'Anda tidak memiliki hak akses ke menu ini. Hubungi Administrator.';
+            if ($request->expectsJson()) {
+                return response()->json(['message' => $message], 403);
+            }
+            abort(403, $message);
         }
 
         return $next($request);
